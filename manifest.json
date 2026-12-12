@@ -6,7 +6,7 @@
   "js": "index.js",
   "css": "style.css",
   "author": "酒馆原创卡",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "minimum_client_version": "1.18.0",
   "generate_interceptor": "sharedMomentsIntercept",
   "hooks": {
