@@ -3,12 +3,29 @@ import { manualNote, collect, recall } from './memory.js';
 import { buildRequest, parseReply } from './extract.js';
 
 const KEY = 'shared_moments_v1';
+const PREFS = 'shared_moments';
 const SLOT = 'shared_moments_recall';
 const batchSize = 12;
 const lastKey = rows => rows.at(-1)?.key || 'root';
 const generationTypes = ['normal','swipe','regenerate','continue'];
 const folder = decodeURIComponent(new URL('.',import.meta.url).pathname.split('/').at(-2));
-const saveNotice = '已提交酒馆保存，无法确认是否写入磁盘。';
+
+// Extension-wide preferences (auto consent per character, ball position).
+export function prefs(ctx) {
+    const value=ctx?.extensionSettings?.[PREFS];
+    return value && typeof value==='object' ? value : {};
+}
+export function writePrefs(ctx, fn) {
+    const all=ctx?.extensionSettings;
+    if(!all || typeof all!=='object') return;
+    if(!all[PREFS] || typeof all[PREFS]!=='object') all[PREFS]={};
+    fn(all[PREFS]);
+    ctx.saveSettingsDebounced?.();
+}
+// Number of memory lines in an injected prompt (see memory.js recall).
+export function countItems(prompt='') {
+    return (prompt.match(/\n· /g) || []).length;
+}
 
 // A placeholder, an HTML space or a formatting-only continuation is not
 // evidence that a new assistant response has actually arrived.
@@ -28,13 +45,16 @@ function session(ctx) {
     const available = !!(!blocked && chatId && ctx.chatMetadata && Array.isArray(ctx.chat)
         && ctx.groupId == null && ctx.characterId != null && label);
     const avatar = character?.avatar;
-    const id = available ? JSON.stringify([avatar && avatar!=='none' ? avatar : [ctx.characterId,label],chatId]) : '';
+    const real = avatar && avatar!=='none';
+    const id = available ? JSON.stringify([real ? avatar : [ctx.characterId,label],chatId]) : '';
     const raw = available ? ctx.chatMetadata[KEY] : null;
     let rows;
-    return {ctx, id, available, raw, name:available ? label+' · '+chatId : '请打开一个单人聊天',
+    return {ctx, id, available, raw, name:available ? label : '请打开一个单人聊天',
+        character:available ? label : '', who:available ? (real ? avatar : 'name:'+label) : '',
         get rows() { return rows ??= toRows(ctx.chat); },
         // Old auto, autoChat and cursor fields never confer permission to spend.
-        data: { enabled:raw?.enabled===true, anran:raw?.anran ?? (label === '范安然'),
+        // Memory is on unless this chat saved an explicit choice.
+        data: { enabled:typeof raw?.enabled==='boolean' ? raw.enabled : true, anran:raw?.anran ?? (label === '范安然'),
             notes:Array.isArray(raw?.notes) ? raw.notes : [],
             muted:Array.isArray(raw?.muted) ? raw.muted : [],
             covered:Array.isArray(raw?.covered) ? raw.covered :
@@ -70,7 +90,7 @@ function coveredRanges(rows, target) {
 }
 
 export function createController(context, redraw=()=>{}) {
-    let busy=false, disposed=false, timer, autoTimer, revision=0;
+    let busy=false, disposed=false, timer, autoTimer, revision=0, shots=0;
     let indexCache, currentId, grant, round;
     let last={id:'',prompt:'',status:''};
     function index(s, rows) {
@@ -88,9 +108,18 @@ export function createController(context, redraw=()=>{}) {
     function clear(ctx=context()) {
         ctx.setExtensionPrompt(SLOT,'',1,2,false,0);
     }
-    function revoke() {
+    // forget: also drop the saved per-character consent (user turned it off
+    // or extraction failed). A chat switch or memory off only pauses it.
+    function revoke(forget) {
         grant=undefined;
         clearTimeout(autoTimer);
+        if(forget?.who) writePrefs(forget.ctx,p=>{
+            if(p.auto && typeof p.auto==='object') delete p.auto[forget.who];
+        });
+    }
+    function consented(s) {
+        const auto=prefs(s.ctx).auto;
+        return !!(s.available && s.who && auto && typeof auto==='object' && auto[s.who]===true);
     }
     function reset(s) {
         ++revision;
@@ -108,8 +137,13 @@ export function createController(context, redraw=()=>{}) {
         currentId=s.id;
         if(grant && !s.data.enabled) revoke();
         if(grant && [grant.through,grant.cursor].some(key=>key!=='root' && !s.rows.some(r=>r.key===key))) {
-            revoke();
+            revoke(s);
             remember(s,{status:'整理起点或已整理的正文已改变，自动整理已关闭。'});
+        }
+        // Saved consent resumes from the current end of the chat.
+        if(!grant && s.data.enabled && consented(s)) {
+            const cursor=lastKey(s.rows);
+            grant={cursor,through:cursor};
         }
         return s;
     }
@@ -149,14 +183,15 @@ export function createController(context, redraw=()=>{}) {
             clear(s.ctx);
             remember(s,{prompt:'',status:''});
             await save(s,data);
-            remember(s,{status:saveNotice});
         } finally { busy=false; refresh(); }
     }
     function view() {
         const s=read(), {enabled,anran}=s.data;
         const items=s.available && enabled ? index(s,s.rows) : [];
-        return {name:s.name,sessionId:s.id,available:s.available,enabled,anran,items,busy,auto:!!grant,
-            status:last.id===s.id?last.status:'', prompt:last.id===s.id?last.prompt:''};
+        const mine=last.id===s.id;
+        return {name:s.name,character:s.character,sessionId:s.id,available:s.available,enabled,anran,items,busy,auto:!!grant,
+            status:mine?last.status:'', prompt:mine?last.prompt:'',
+            shot:mine?last.shot||0:0, count:mine?last.count||0:0};
     }
     async function set(option,value) {
         if(!['enabled','anran','auto'].includes(option) || typeof value!=='boolean') throw Error('选项无效。');
@@ -167,9 +202,13 @@ export function createController(context, redraw=()=>{}) {
                 if(busy) throw Error('请等本次整理或保存完成。');
                 const cursor=lastKey(s.rows);
                 grant ??= {cursor,through:cursor};
-                remember(s,{status:'自动整理仅在本页本次聊天有效。切换聊天或刷新后关闭。'});
+                writePrefs(s.ctx,p=>{
+                    if(!p.auto || typeof p.auto!=='object') p.auto={};
+                    p.auto[s.who]=true;
+                });
+                remember(s,{status:'已为「'+s.character+'」开启自动整理，刷新页面后仍保持。'});
             } else {
-                revoke();
+                revoke(s);
                 remember(s,{status:'自动整理已关闭。已发出的请求仍可能计费。'});
             }
             refresh();
@@ -251,11 +290,11 @@ export function createController(context, redraw=()=>{}) {
                 if(all.findIndex(r=>r.key===through)>all.findIndex(r=>r.key===consent.through))
                     consent.through=through;
             }
-            remember(s,{status:'本页提取 '+notes.length+' 条记忆。'+saveNotice});
+            remember(s,{status:'本页提取 '+notes.length+' 条记忆。'});
         } catch(e) {
             if(!disposed && read().id===s.id && epoch===revision && (!automatic || grant===consent)) {
                 const paused=!!grant;
-                revoke();
+                revoke(paused && s);
                 remember(s,{status:e.message+(paused?' 自动整理已关闭。':'')});
             }
             throw e;
@@ -302,7 +341,7 @@ export function createController(context, redraw=()=>{}) {
         const rows=type==='swipe' ? toRows(s.ctx.chat,'swipe') : s.rows;
         const prompt=recall(index(s,rows),rows);
         if(prompt) s.ctx.setExtensionPrompt(SLOT,prompt,1,2,false,0);
-        remember(s,{prompt});
+        remember(s,prompt ? {prompt,shot:++shots,count:countItems(prompt)} : {prompt});
     }
     function aborted(run,ctx) {
         const stream=ctx.streamingProcessor;

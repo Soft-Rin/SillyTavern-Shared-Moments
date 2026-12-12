@@ -47,7 +47,7 @@ async function setup(t) {
     return {pkg,api,c,bus,backlog,start,end,message,complete,wait};
 }
 
-test('ST lifecycle: imports are idempotent, disable cancels pending work, enable needs fresh consent',async t=>{
+test('ST lifecycle: imports are idempotent, disable cancels pending work, enable resumes saved consent from the end',async t=>{
     const {pkg,api,c,bus,backlog,complete,wait}=await setup(t);
     await import('../index.js?duplicate');
     pkg[manifest.hooks.activate]();
@@ -63,12 +63,11 @@ test('ST lifecycle: imports are idempotent, disable cancels pending work, enable
     assert.equal(c.calls,0);
     pkg[manifest.hooks.enable]();
     assert.equal(bus.listenerCount('MESSAGE_RECEIVED'),1);
-    assert.equal(api.view().auto,false);
     const next=globalThis[singleton].api;
-    assert.equal(next.view().auto,false);
+    // Consent is saved per character; the backlog before re-enabling is not billed.
+    assert.equal(next.view().auto,true);
     complete(); await wait();
     assert.equal(c.calls,0);
-    await next.set('auto',true);
     backlog(); complete(); await wait();
     assert.equal(c.calls,1);
 });
@@ -151,8 +150,7 @@ test('global disable blocks injection and timed generation without a reload',asy
     assert.equal(c.prompt,'');
     assert.equal(api.view().auto,false);
     c.extensionSettings.disabledExtensions=[];
-    assert.equal(api.view().auto,false);
-    await api.set('auto',true);
+    assert.equal(api.view().auto,true);
     backlog(); complete(); await wait();
     assert.equal(c.calls,1);
 });
@@ -189,7 +187,8 @@ test('a pending or in-flight A → B → A run cannot commit or retry despite a 
         c.characters[0].avatar='anna.png';
         c.chatMetadata=previous;
         bus.emit('CHAT_CHANGED');
-        assert.equal(api.view().auto,false);
+        // Saved consent resumes as a new grant; the old round stays invalid.
+        assert.equal(api.view().auto,true);
     };
     backlog(); complete();
     roundTrip(); await wait();
@@ -288,8 +287,8 @@ test('invalid cursor, rejected save and malformed output shut down automatic req
 test('an unresolved host save cannot revive stale work or falsely confirm disk persistence',async t=>{
     const {api,c,bus,backlog,complete,wait}=await setup(t);
     backlog(); complete(); await wait();
-    assert.match(api.view().status,/无法确认是否写入磁盘/);
-    assert.doesNotMatch(api.view().status,/保存成功|已保存/);
+    // A save that reports no failure shows no storage warning and claims nothing.
+    assert.doesNotMatch(api.view().status,/无法确认是否写入磁盘|保存成功|已保存/);
     const before=c.chatMetadata.shared_moments_v1;
     let release;
     c.saveMetadata=()=>new Promise(r=>release=r);
@@ -298,7 +297,7 @@ test('an unresolved host save cannot revive stale work or falsely confirm disk p
     c.chatId='b'; bus.emit('CHAT_CHANGED');
     c.chatId='isolated'; bus.emit('CHAT_CHANGED');
     release(); await wait();
-    assert.equal(api.view().auto,false);
+    assert.equal(api.view().auto,true); // restored consent, new grant
     assert.equal(api.view().status,'');
     assert.equal(c.chatMetadata.shared_moments_v1,before);
     complete(); await wait();

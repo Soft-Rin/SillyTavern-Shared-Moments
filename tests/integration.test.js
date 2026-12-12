@@ -20,10 +20,11 @@ function fake(chat=[anran('早啊。'),player('我看了看衣柜里的衣服。
 }
 const invented = {topic:'雨天的暗号',kind:'habit',text:'她下雨会给玩家发一个纸船表情。',tags:['下雨','雨伞','纸船']};
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-test('disabled by default, ordinary generation is read only; repeated calls reuse one slot',async()=>{
+test('enabled by default, ordinary generation is read only; repeated calls reuse one slot',async()=>{
     const {c,api,render}=fake();
     const before=structuredClone(c.chat);
-    assert.equal(render(),'');
+    assert.equal(api.view().enabled,true);
+    assert.match(render(),/衣服/);
     assert.deepEqual(c.chatMetadata,{});
     await api.set('enabled',true);
     const first=render();
