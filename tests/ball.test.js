@@ -144,3 +144,40 @@ test('the settings drawer mount is gone; the ball is the only entry point',()=>{
     const ball=readFileSync(new URL('../ball.js',import.meta.url),'utf8');
     assert.match(ball,/new URL\('\.\/assets\/anran-ball\.png', import\.meta\.url\)/);
 });
+
+test('memory works only where the ball shows: other card or group with enabled saved gets nothing',async()=>{
+    const saved={shared_moments_v1:{enabled:true,anran:false,notes:[{origin:'manual',kind:'habit',topic:'衣柜',
+        text:'她会帮忙挑衣服。',tags:['衣柜','衣服'],state:'已养成',source:'root',at:0}],muted:[],covered:[]}};
+    const c=host({characterId:1,chatId:'o',chatMetadata:structuredClone(saved)});
+    c.extensionSettings.shared_moments={auto:{'other.png':true}};
+    for(let i=0;i<20;i++) c.chat.push({is_user:i%2===0,mes:'我把衣柜里的衣服拿出来，正文'+i});
+    const ctrl=make(c);
+    const before=JSON.stringify(c.chatMetadata);
+    assert.equal(ballVisible(ctrl.api.view()),false);
+    assert.equal(ctrl.api.view().auto,false);
+    const run=()=>{
+        ctrl.started('normal',{},false);
+        ctrl.intercept([],8192,null,'normal');
+        return c.prompt;
+    };
+    assert.equal(run(),'');
+    c.chat.push({is_user:false,mes:'好呀。'});
+    ctrl.received(c.chat.length-1,'normal'); ctrl.ended();
+    await ctrl.api.extract();
+    await new Promise(r=>setTimeout(r,600));
+    assert.equal(c.calls,0);
+    await assert.rejects(ctrl.api.set('auto',true));
+    // group chat with the Anran card and enabled saved: nothing either
+    c.characterId=0; c.groupId='team'; c.chatMetadata=structuredClone(saved); ctrl.switched();
+    assert.equal(ballVisible(ctrl.api.view()),false);
+    assert.equal(run(),'');
+    assert.equal(c.calls,0);
+    // saved data is untouched
+    c.characterId=1; c.groupId=null; c.chatMetadata=JSON.parse(before); ctrl.switched();
+    assert.equal(JSON.stringify(c.chatMetadata),before);
+    assert.equal(c.extensionSettings.shared_moments.auto['other.png'],true);
+    // the same chat with the anran option on shows the ball and works
+    c.chatMetadata.shared_moments_v1.anran=true; ctrl.switched();
+    assert.equal(ballVisible(ctrl.api.view()),true);
+    assert.match(run(),/挑衣服/);
+});

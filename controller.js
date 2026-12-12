@@ -52,6 +52,10 @@ function session(ctx) {
     return {ctx, id, available, raw, name:available ? label : '请打开一个单人聊天',
         character:available ? label : '', who:available ? (real ? avatar : 'name:'+label) : '',
         get rows() { return rows ??= toRows(ctx.chat); },
+        // Memory works only where the ball shows (ball.js ballVisible): the Anran
+        // card by name or this chat's anran option. Saved data is kept as is.
+        get eligible() { return available && (label === '范安然' || this.data.anran === true); },
+        get on() { return this.data.enabled && this.eligible; },
         // Old auto, autoChat and cursor fields never confer permission to spend.
         // Memory is on unless this chat saved an explicit choice.
         data: { enabled:typeof raw?.enabled==='boolean' ? raw.enabled : true, anran:raw?.anran ?? (label === '范安然'),
@@ -135,13 +139,13 @@ export function createController(context, redraw=()=>{}) {
         if(disposed) return s;
         if(currentId!==undefined && currentId!==s.id) reset(s);
         currentId=s.id;
-        if(grant && !s.data.enabled) revoke();
+        if(grant && !s.on) revoke();
         if(grant && [grant.through,grant.cursor].some(key=>key!=='root' && !s.rows.some(r=>r.key===key))) {
             revoke(s);
             remember(s,{status:'整理起点或已整理的正文已改变，自动整理已关闭。'});
         }
         // Saved consent resumes from the current end of the chat.
-        if(!grant && s.data.enabled && consented(s)) {
+        if(!grant && s.on && consented(s)) {
             const cursor=lastKey(s.rows);
             grant={cursor,through:cursor};
         }
@@ -198,7 +202,7 @@ export function createController(context, redraw=()=>{}) {
         if(option==='auto') {
             const s=requireChat();
             if(value) {
-                if(!s.data.enabled) throw Error('请先打开本聊天的记忆。');
+                if(!s.on) throw Error('请先打开本聊天的记忆。');
                 if(busy) throw Error('请等本次整理或保存完成。');
                 const cursor=lastKey(s.rows);
                 grant ??= {cursor,through:cursor};
@@ -238,7 +242,7 @@ export function createController(context, redraw=()=>{}) {
 
     async function extract(automatic=false) {
         const s=requireChat(), d=s.data, consent=grant;
-        if(!d.enabled || (automatic && !consent)) return;
+        if(!s.on || (automatic && !consent)) return;
         if(busy || (round?.intercepted && !round.ended)) {
             if(automatic) return;
             throw Error('请等当前生成或整理完成。');
@@ -258,7 +262,7 @@ export function createController(context, redraw=()=>{}) {
         const valid=()=>{
             if(disposed || epoch!==revision) return false;
             const now=read();
-            return epoch===revision && s.id===now.id && now.data.enabled
+            return epoch===revision && s.id===now.id && now.on
                 && (!automatic || grant===consent) && now.rows.some(r=>r.key===through);
         };
         busy=true;
@@ -309,7 +313,7 @@ export function createController(context, redraw=()=>{}) {
     function changed() {
         if(disposed) return;
         const s=read();
-        if(!round?.intercepted || round.ended || !s.data.enabled) clear(s.ctx);
+        if(!round?.intercepted || round.ended || !s.on) clear(s.ctx);
         indexCache=undefined;
         clearTimeout(timer);
         timer=setTimeout(refresh,120);
@@ -320,14 +324,14 @@ export function createController(context, redraw=()=>{}) {
         clearTimeout(timer); clearTimeout(autoTimer);
         clear(s.ctx);
         // STARTED can precede a slash command or another interceptor abort.
-        round=s.data.enabled && generationTypes.includes(type)
+        round=s.on && generationTypes.includes(type)
             ? {type,consent:grant,signal:opts?.signal} : undefined;
     }
     function intercept(_chat,_size,_abort,type='normal') {
         if(disposed) return;
         const s=read();
         clear(s.ctx);
-        if(!s.data.enabled || !generationTypes.includes(type) || round?.signal?.aborted) {
+        if(!s.on || !generationTypes.includes(type) || round?.signal?.aborted) {
             round=undefined;
             return;
         }
