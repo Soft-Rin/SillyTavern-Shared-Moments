@@ -1,0 +1,19 @@
+{
+  "display_name": "相处记忆",
+  "loading_order": 85,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "酒馆原创卡",
+  "version": "0.2.0",
+  "minimum_client_version": "1.18.0",
+  "generate_interceptor": "sharedMomentsIntercept",
+  "hooks": {
+    "enable": "activate",
+    "activate": "activate",
+    "disable": "deactivate",
+    "delete": "deactivate"
+  },
+  "auto_update": false
+}
