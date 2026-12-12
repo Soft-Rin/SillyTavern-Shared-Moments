@@ -1,6 +1,5 @@
-// Mounted only in the extension settings column.
+// The full panel, shown in the floating window opened from the ball (ball.js).
 const ROOT = 'shared-moments-panel';
-const INSTANCE = Symbol.for('shared-moments.panel');
 const kinds = { habit: '习惯', event: '经历', fact: '事实', promise: '约定', base: '内置习惯' };
 const sources = { local: '本地识别', manual: '手动添加', ai: '模型整理', base: '安然内置' };
 
@@ -44,12 +43,19 @@ function fold(label) {
     return node;
 }
 
-function buildPanel(host, api) {
-    const root = el('details');
+function buildPanel(api, onClose) {
+    const root = el('div');
     root.id = ROOT;
-    const title = el('summary', 'sm-title', '相处记忆');
+    const title = el('div', 'sm-title');
+    const heading = el('strong', 'sm-heading', '相处记忆');
+    heading.id = ROOT + '-title';
     const badge = el('span', 'sm-badge');
-    title.append(badge);
+    const close = el('button', 'sm-close', '×');
+    close.type = 'button';
+    close.setAttribute('aria-label', '关闭');
+    close.title = '关闭';
+    close.addEventListener('click', () => onClose?.());
+    title.append(heading, badge, close);
     const body = el('div', 'sm-body');
     const chat = el('div', 'sm-chat');
     const switches = el('div', 'sm-row sm-switches');
@@ -67,9 +73,9 @@ function buildPanel(host, api) {
     }
     const enabled = toggle('enabled', '为本聊天启用记忆');
     const anran = toggle('anran', '安然内置习惯');
-    const auto = toggle('auto', '本次聊天自动整理');
-    const offHint = el('div', 'sm-note', '启用后会在本地识别相处习惯，聊天时将相关记忆加入提示词。默认不会额外调用模型。');
-    const autoNotice = el('div', 'sm-note', '自动整理仅在本页当前聊天有效，切换聊天、刷新页面或整理失败后关闭。从开启时算起，保留最近 2 条正文，每次将 12 条未整理正文和已有话题发送给当前模型，可能产生费用。');
+    const auto = toggle('auto', '为此角色自动整理');
+    const offHint = el('div', 'sm-note', '本聊天的记忆已关闭。开启后会在本地识别相处习惯，聊天时将相关记忆加入提示词。默认不会额外调用模型。');
+    const autoNotice = el('div', 'sm-note', '自动整理对这个角色的单人聊天生效，刷新页面后仍保持；取消勾选或整理失败后关闭。每次打开聊天时从当前末尾算起，保留最近 2 条正文，每次将 12 条未整理正文和已有话题发送给当前模型，可能产生费用。');
     autoNotice.id = ROOT + '-auto';
     auto.setAttribute('aria-describedby', autoNotice.id);
     const status = el('div', 'sm-status');
@@ -97,7 +103,7 @@ function buildPanel(host, api) {
     content.required = true;
     content.setAttribute('aria-label', '记忆内容');
     content.placeholder = '具体发生了什么？最多 120 字';
-    const tags = input('检索词', '检索词（选填），用逗号分隔');
+    const tags = input('检索词', '检索词，用逗号分隔');
     const save = button('添加到当前聊天');
     save.type = 'submit';
     const hint = el('div', 'sm-note');
@@ -115,7 +121,6 @@ function buildPanel(host, api) {
     const storage = el('div', 'sm-note sm-storage', '记忆随聊天交给酒馆保存。面板只能显示当前状态，重要记录请重新加载聊天后核对。');
     body.append(chat, switches, offHint, autoNotice, status, controls, list, addBox, preview, analysis, storage);
     root.append(title, body);
-    host.append(root);
 
     let view;
     let pending;
@@ -162,6 +167,7 @@ function buildPanel(host, api) {
             const row = el('div', 'sm-item');
             row.setAttribute('role', 'listitem');
             row.classList.toggle('sm-muted', !!item.muted);
+            row.classList.toggle('sm-pending', item.state === '待回应');
             const header = el('div', 'sm-row sm-item-head');
             const mute = button(item.muted ? '恢复使用' : '暂停使用');
             mute.disabled = !!pending || view.busy;
@@ -215,7 +221,7 @@ function buildPanel(host, api) {
     }
 
     function formHint() {
-        hint.textContent = (kind.value === 'habit' ? '手动添加的习惯直接记为「已养成」。' : '') + '检索词最多 8 个，每个 16 字以内。';
+        hint.textContent = (kind.value === 'habit' ? '手动添加的习惯直接记为「已养成」。' : '') + '最近的聊天里出现检索词或话题里的词时，才会想起这条记忆。检索词最多 8 个，每个 16 字以内。';
     }
     kind.addEventListener('change', formHint);
     form.addEventListener('reset', () => queueMicrotask(formHint));
@@ -241,18 +247,9 @@ function buildPanel(host, api) {
         if (!api.view().enabled || extract.disabled) return;
         run(() => api.extract(), () => message(api.view().status || '整理完成。'));
     });
-    root[INSTANCE] = refresh;
-    return refresh;
+    return { root, refresh };
 }
 
-export function mountPanel(api) {
-    function refresh() {
-        const host = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings');
-        if (!host) return;
-        const existing = document.getElementById(ROOT);
-        const render = existing ? existing[INSTANCE] : buildPanel(host, api);
-        render?.();
-    }
-    refresh();
-    return refresh;
+export function createPanel(api, onClose) {
+    return buildPanel(api, onClose);
 }

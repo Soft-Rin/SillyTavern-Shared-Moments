@@ -1,5 +1,5 @@
 import { createController } from './controller.js';
-import { mountPanel } from './panel.js';
+import { mountBall } from './ball.js';
 
 const singleton = Symbol.for('shared-moments.v1');
 
@@ -8,7 +8,7 @@ export function activate() {
     const context = () => globalThis.SillyTavern.getContext();
     const host = context();
     const events = host.eventTypes || host.event_types;
-    let refresh;
+    let refresh, ball;
     const controller = createController(context,()=>refresh?.());
     const listeners=[];
     globalThis[singleton] = controller;
@@ -23,7 +23,8 @@ export function activate() {
         const off=host.eventSource.removeListener || host.eventSource.off;
         for(const [event,cb] of listeners) off?.call(host.eventSource,event,cb);
         refresh=null;
-        globalThis.document?.getElementById('shared-moments-panel')?.remove();
+        ball?.unmount();
+        ball=null;
     };
     on('GENERATION_STARTED',controller.started);
     on('GENERATION_ENDED',controller.ended);
@@ -36,8 +37,10 @@ export function activate() {
     for(const name of ['MESSAGE_EDITED','MESSAGE_DELETED','MESSAGE_SWIPE_DELETED',
         'MESSAGE_SWIPED','MESSAGE_UPDATED','MESSAGE_SENT','CHARACTER_FIRST_MESSAGE_SELECTED'])
         on(name,controller.changed);
-    if (typeof document!=='undefined') {
-        refresh=mountPanel(controller.api);
+    // The panel lives only in the floating window opened from the ball.
+    if (typeof document!=='undefined' && document.body) {
+        ball=mountBall(controller.api,context);
+        refresh=ball.refresh;
         on('APP_READY',refresh);
     }
 }
