@@ -75,7 +75,7 @@ function buildPanel(api, onClose) {
     const anran = toggle('anran', '安然内置习惯');
     const auto = toggle('auto', '为此角色自动整理');
     const offHint = el('div', 'sm-note', '本聊天的记忆已关闭。开启后会在本地识别相处习惯，聊天时将相关记忆加入提示词。默认不会额外调用模型。');
-    const autoNotice = el('div', 'sm-note', '自动整理对这个角色的单人聊天生效，刷新页面后仍保持；取消勾选或整理失败后关闭。每次打开聊天时从当前末尾算起，保留最近 2 条正文，每次将 12 条未整理正文和已有话题发送给当前模型，可能产生费用。');
+    const autoNotice = el('div', 'sm-note', '自动整理对这个角色的单人聊天生效，刷新页面后仍保持，只有取消勾选才会关闭；整理失败时显示原因，下一条回复后重试。每次打开聊天时从当前末尾算起，保留最近 2 条正文，每次将 12 条未整理正文和已有话题发送给当前模型，可能产生费用。');
     autoNotice.id = ROOT + '-auto';
     auto.setAttribute('aria-describedby', autoNotice.id);
     const status = el('div', 'sm-status');
