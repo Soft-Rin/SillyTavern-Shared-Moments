@@ -1,6 +1,7 @@
 import { toRows } from './journal.js';
 import { manualNote, collect, recall } from './memory.js';
 import { buildRequest, parseReply } from './extract.js';
+import { createConnection } from './connection.js';
 
 const KEY = 'shared_moments_v1';
 const PREFS = 'shared_moments';
@@ -97,6 +98,7 @@ export function createController(context, redraw=()=>{}) {
     let busy=false, disposed=false, timer, autoTimer, revision=0, shots=0;
     let indexCache, currentId, grant, round;
     let last={id:'',prompt:'',status:''};
+    const connection=createConnection();
     function index(s, rows) {
         const d=s.data, old=indexCache, key=lastKey(rows);
         if (old && old.id===s.id && old.key===key && old.end===rows.at(-1)?.index
@@ -276,8 +278,9 @@ export function createController(context, redraw=()=>{}) {
             if(!valid()) throw Error('整理授权或聊天已改变，未发送请求。');
             let answer;
             try {
-                answer=await s.ctx.generateRaw({prompt,trimNames:false});
+                answer=await s.ctx.generateRaw({prompt:connection.prompt(prompt,s.ctx.mainApi),trimNames:false});
             } catch { throw Error('当前连接未完成整理。未保存新记忆。'); }
+            finally { connection.done(); }
             if(!valid()) throw Error('整理期间切换或修改了剧情，已舍弃过期结果。');
             const notes=parseReply(answer,target).map(n=>({...n,origin:'ai'}));
             const keys=new Set(notes.map(n=>n.source+'\n'+n.topic));
@@ -412,10 +415,17 @@ export function createController(context, redraw=()=>{}) {
         clearTimeout(timer);
         timer=setTimeout(refresh,120);
     }
+    // CHAT_COMPLETION_SETTINGS_READY: remember a chat reply's connection, or
+    // apply it to this plugin's own request (connection.js).
+    function settingsReady(data) {
+        if(disposed) return;
+        connection.ready(data,context()?.mainApi);
+    }
     function dispose() {
         if(disposed) return;
         disposed=true;
+        connection.forget();
         reset(session(context()));
     }
-    return {api:{view,set,add,mute,extract:()=>extract(false)},intercept,started,ended,received,changed,switched,dispose};
+    return {api:{view,set,add,mute,extract:()=>extract(false)},intercept,started,ended,received,changed,switched,settingsReady,dispose};
 }

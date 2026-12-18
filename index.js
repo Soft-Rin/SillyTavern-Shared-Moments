@@ -29,6 +29,7 @@ export function activate() {
     on('GENERATION_STARTED',controller.started);
     on('GENERATION_ENDED',controller.ended);
     on('GENERATION_STOPPED',()=>controller.ended(null,true));
+    on('CHAT_COMPLETION_SETTINGS_READY',controller.settingsReady);
     for(const name of ['MESSAGE_RECEIVED','CHARACTER_MESSAGE_RENDERED']) on(name,controller.received);
     for(const name of ['CHAT_CHANGED','CHAT_LOADED','CHAT_DELETED']) on(name,controller.switched);
     // ST invokes the enable hook before removing this entry from disabledExtensions.
