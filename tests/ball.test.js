@@ -66,7 +66,7 @@ test('a failed extraction forgets the saved consent',async()=>{
     const c=host({async generateRaw(){throw Error('down');}});
     const ctrl=make(c);
     await ctrl.api.set('auto',true);
-    await assert.rejects(ctrl.api.extract());
+    await assert.rejects(ctrl.api.extract(),{message:'当前连接未完成整理：down。未保存新记忆。'});
     assert.equal(ctrl.api.view().auto,false);
     assert.equal(prefs(c).auto['anna.png'],undefined);
     assert.equal(make(c).api.view().auto,false);

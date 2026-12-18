@@ -279,7 +279,11 @@ export function createController(context, redraw=()=>{}) {
             let answer;
             try {
                 answer=await s.ctx.generateRaw({prompt:connection.prompt(prompt,s.ctx.mainApi),trimNames:false});
-            } catch { throw Error('当前连接未完成整理。未保存新记忆。'); }
+            } catch(error) {
+                // Keep the host's own reason: without it a failure cannot be traced.
+                const why=String(error?.message ?? error ?? '').trim();
+                throw Error('当前连接未完成整理'+(why ? '：'+why : '')+'。未保存新记忆。');
+            }
             finally { connection.done(); }
             if(!valid()) throw Error('整理期间切换或修改了剧情，已舍弃过期结果。');
             const notes=parseReply(answer,target).map(n=>({...n,origin:'ai'}));
