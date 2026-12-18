@@ -89,16 +89,20 @@ export function mountBall(api, context) {
     function placeWindow() {
         if (box.hidden) return;
         const vp = viewport(), s = size();
-        box.style.maxHeight = Math.max(160, vp.height - 16) + 'px';
+        // ST's top bar (#top-settings-holder, z-index 3005) sits above this
+        // window; start below it so the title strip is not covered on phones.
+        const bar = doc.getElementById('top-settings-holder')?.getBoundingClientRect?.();
+        const minTop = Math.max(8, (bar && bar.bottom > 0 && bar.bottom < vp.height / 2 ? bar.bottom : 0) + 8);
+        box.style.maxHeight = Math.max(160, vp.height - minTop - 8) + 'px';
         const width = box.offsetWidth, height = box.offsetHeight;
         let left, top;
         if (vp.width < 560) {
             left = (vp.width - width) / 2;
-            top = clamp(at.y + s / 2 - height / 2, 8, vp.height - height - 8);
+            top = clamp(at.y + s / 2 - height / 2, minTop, vp.height - height - 8);
         } else {
             left = pos.side === 'left' ? at.x + s + MARGIN : at.x - MARGIN - width;
             left = clamp(left, 8, vp.width - width - 8);
-            top = clamp(at.y + s / 2 - height / 2, 8, vp.height - height - 8);
+            top = clamp(at.y + s / 2 - height / 2, minTop, vp.height - height - 8);
         }
         box.style.left = Math.round(left) + 'px';
         box.style.top = Math.round(top) + 'px';
