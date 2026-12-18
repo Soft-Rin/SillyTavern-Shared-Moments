@@ -289,9 +289,11 @@ async function exercise(reloaded) {
     check(fixture.calls.length === beforeAuto + 1 && request.includes('离线正文第12条')
         && !request.includes('离线正文第13条'), 'wrong automatic batch or duplicate event handling');
     if (reloaded) {
-        check(!auto.checked, 'stream failure did not revoke automation');
+        // Owner 12-18 "不要关掉自动整理": a failed 整理 keeps auto on and the
+        // next reply tries the same batch again.
+        check(auto.checked, 'stream failure switched automation off');
         await generate('normal');
-        check(fixture.calls.length === beforeAuto + 1, 'failed extraction retried without consent');
+        check(fixture.calls.length === beforeAuto + 2, 'failed extraction was not retried on the next reply');
     } else {
         check(auto.checked, 'successful extraction turned automation off');
         // Revoking consent while a request is in flight drops its result.

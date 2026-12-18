@@ -143,8 +143,11 @@ export function createController(context, redraw=()=>{}) {
         currentId=s.id;
         if(grant && !s.on) revoke();
         if(grant && [grant.through,grant.cursor].some(key=>key!=='root' && !s.rows.some(r=>r.key===key))) {
-            revoke(s);
-            remember(s,{status:'整理起点或已整理的正文已改变，自动整理已关闭。'});
+            // Owner 12-18 "不要关掉自动整理": continue from the current end
+            // instead of switching auto off (same as resuming a saved consent).
+            const cursor=lastKey(s.rows);
+            grant={cursor,through:cursor};
+            remember(s,{status:'整理起点或已整理的正文已改变，自动整理从当前位置继续。'});
         }
         // Saved consent resumes from the current end of the chat.
         if(!grant && s.on && consented(s)) {
@@ -303,11 +306,10 @@ export function createController(context, redraw=()=>{}) {
             }
             remember(s,{status:'本页提取 '+notes.length+' 条记忆。'});
         } catch(e) {
-            if(!disposed && read().id===s.id && epoch===revision && (!automatic || grant===consent)) {
-                const paused=!!grant;
-                revoke(paused && s);
-                remember(s,{status:e.message+(paused?' 自动整理已关闭。':'')});
-            }
+            // Owner 12-18 "不要关掉自动整理": a failure keeps auto 整理 on; the
+            // cursor did not move, so the next run retries the same batch.
+            if(!disposed && read().id===s.id && epoch===revision && (!automatic || grant===consent))
+                remember(s,{status:e.message});
             throw e;
         } finally { busy=false; refresh(); }
     }

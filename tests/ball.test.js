@@ -62,14 +62,15 @@ test('auto-extract consent is saved per character and restored after reload',asy
     assert.equal(make(c).api.view().auto,false);
 });
 
-test('a failed extraction forgets the saved consent',async()=>{
+test('a failed extraction keeps auto on (owner 12-18) and shows the host reason',async()=>{
     const c=host({async generateRaw(){throw Error('down');}});
     const ctrl=make(c);
     await ctrl.api.set('auto',true);
+    const saved=JSON.stringify(prefs(c).auto['anna.png']);
     await assert.rejects(ctrl.api.extract(),{message:'当前连接未完成整理：down。未保存新记忆。'});
-    assert.equal(ctrl.api.view().auto,false);
-    assert.equal(prefs(c).auto['anna.png'],undefined);
-    assert.equal(make(c).api.view().auto,false);
+    assert.equal(ctrl.api.view().auto,true);
+    assert.equal(JSON.stringify(prefs(c).auto['anna.png']),saved);
+    assert.equal(make(c).api.view().auto,true);
 });
 
 test('consent default stays off and memory off in a chat pauses without forgetting',async()=>{

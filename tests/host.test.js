@@ -259,29 +259,25 @@ test('an opt-out cancels timers and discards late results without saving or rear
     assert.equal(c.calls,1);
 });
 
-test('invalid cursor, rejected save and malformed output shut down automatic requests',async t=>{
+test('invalid cursor, rejected save and malformed output keep automatic requests on (owner 12-18)',async t=>{
     const {api,c,backlog,complete,wait}=await setup(t);
     backlog(); complete();
     c.chat[0].mes='改了开头';
     await wait();
-    assert.equal(api.view().auto,false);
+    assert.equal(api.view().auto,true);
+    assert.match(api.view().status,/从当前位置继续/);
     assert.equal(c.calls,0);
-    await api.set('auto',true);
     c.saveMetadata=async()=>false;
     backlog(); complete(); await wait();
     assert.equal(c.calls,1);
-    assert.equal(api.view().auto,false);
+    assert.equal(api.view().auto,true);
     assert.match(api.view().status,/保存失败/);
     assert.equal(c.chatMetadata.shared_moments_v1.covered.length,0);
-    complete(); await wait();
-    assert.equal(c.calls,1);
-    await api.set('auto',true);
     c.generateRaw=async()=>{c.calls++;return '非 JSON';};
-    backlog(); complete(); await wait();
-    assert.equal(api.view().auto,false);
-    assert.match(api.view().status,/JSON/);
     complete(); await wait();
-    assert.equal(c.calls,2);
+    assert.equal(c.calls,2); // the same batch is tried again
+    assert.equal(api.view().auto,true);
+    assert.match(api.view().status,/JSON/);
 });
 
 test('an unresolved host save cannot revive stale work or falsely confirm disk persistence',async t=>{
