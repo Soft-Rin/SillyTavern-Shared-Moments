@@ -79,9 +79,31 @@ test('支持取消约定、停做和恢复、明确偏好与新事件', () => {
 test('合法空数组成功，空响应、无关文字和错误的外层格式会报错', () => {
     assert.deepEqual(parseReply(' [] ', []), []);
     assert.deepEqual(parseReply('```json\n[]\n```', rows), []);
-    for (const input of ['', null, '好，[]', '{}', '[null]', '[{}]', '[] 这是结果', '[] []']) {
+    for (const input of ['', null, '{}', '[null]', '[{}]', '好的，这次没有新记忆。']) {
         assert.throws(() => parseReply(input, rows), /AI 整理/);
     }
+});
+
+test('真实模型常见的外包装：思考段、前后说明、文中代码围栏，都能取出数组', () => {
+    const json = JSON.stringify([action]);
+    for (const input of [
+        `<think>先看第10楼，玩家替她吹头发[动作]。</think>\n${json}`,
+        `<thinking>\n分析……\n</thinking>\n\n\`\`\`json\n${json}\n\`\`\``,
+        `好的，以下是整理结果：\n\`\`\`json\n${json}\n\`\`\`\n以上共 1 条。`,
+        `整理结果如下[注：只记新事]：\n${json}\n（完）`,
+        `好，[]`, `[] 这是结果`,
+    ]) {
+        const notes = parseReply(input, rows);
+        assert.ok(notes.length <= 1, input);
+        if (input.includes(json)) assert.equal(notes[0].topic, '玩家替她吹头发', input);
+    }
+});
+
+test('找不到数组时报错里带上模型回复的开头和结尾，长回复中间省略', () => {
+    const cut = `<think>想想</think>[{"source":10,"kind":"habit","topic":"玩家替她吹头发","text":"玩家替她吹`;
+    assert.throws(() => parseReply(cut, rows), e => e.message.includes('模型回复：') && e.message.includes('玩家替她吹'));
+    const long = '开头说明' + '很长的正文'.repeat(100) + '最后一句';
+    assert.throws(() => parseReply(long, rows), e => e.message.includes('开头说明') && e.message.includes('最后一句') && e.message.includes('……'));
 });
 
 test('任何一条无效时整批报错，不把半批写入记忆', () => {

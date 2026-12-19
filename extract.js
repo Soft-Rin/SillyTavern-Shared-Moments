@@ -58,17 +58,33 @@ ${JSON.stringify({ known: topics, rows: messages })}`;
 }
 
 // Reject the entire response on any invalid item so a caller can retry the batch.
+// Models often wrap the array: a reasoning block, a code fence, a lead-in
+// sentence or a closing remark. Take the array out of that; if none parses,
+// show what actually came back so the cause can be seen.
+function readArray(raw) {
+    const body = raw.replace(/<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi, '').trim();
+    const tries = [body];
+    for (const m of body.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)) tries.push(m[1].trim());
+    const close = body.lastIndexOf(']');
+    for (let open = body.indexOf('['); open >= 0 && open < close; open = body.indexOf('[', open + 1))
+        tries.push(body.slice(open, close + 1));
+    for (const text of tries) {
+        try {
+            const value = JSON.parse(text);
+            if (Array.isArray(value)) return value;
+        } catch { /* try the next candidate */ }
+    }
+    const flat = raw.replace(/\s+/g, ' ').trim();
+    const chars = [...flat];
+    const shown = chars.length <= 160 ? flat
+        : chars.slice(0, 80).join('') + ' …… ' + chars.slice(-80).join('');
+    throw new Error(`AI 整理结果里找不到有效的 JSON 数组（共 ${chars.length} 字）。模型回复：${shown}`);
+}
+
 export function parseReply(raw, rows) {
     const byIndex = indexRows(rows);
     if (typeof raw !== 'string' || !raw.trim()) throw new Error('AI 整理没有返回内容。没有新记忆时应返回 []。');
-    const body = raw.trim();
-    const fenced = body.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-    let items;
-    try {
-        items = JSON.parse(fenced ? fenced[1] : body);
-    } catch {
-        throw new Error('AI 整理结果不是有效的 JSON 数组，请重试。');
-    }
+    const items = readArray(raw);
     if (!Array.isArray(items)) throw new Error('AI 整理结果应为 JSON 数组。');
     if (items.length > limits.count) throw new Error(`AI 整理结果超过 ${limits.count} 条，请缩小整理范围。`);
 
